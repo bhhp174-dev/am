@@ -3,49 +3,46 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ساحة الأبطال 3D</title>
+  <title>ساحة الأبطال 3D - أونلاين</title>
   <style>
     * { box-sizing: border-box; touch-action: none; user-select: none; }
     body { margin: 0; overflow: hidden; background: #0f172a; font-family: system-ui, sans-serif; color: #fff; }
+    #lobby {
+      position: fixed; inset: 0; display: flex; flex-direction: column; gap: 12px;
+      justify-content: center; align-items: center; background: rgba(15,23,42,0.95); z-index: 20; padding: 20px;
+    }
+    input, #joinBtn {
+      padding: 12px 16px; border-radius: 12px; border: 1px solid #334155; font-size: 16px; width: 260px; text-align: center;
+    }
+    #joinBtn { background: #22c55e; color: #0f172a; font-weight: 800; border: none; cursor: pointer; }
     #hud {
       position: fixed; top: 12px; left: 12px; right: 12px;
-      display: flex; justify-content: space-between; align-items: center;
-      pointer-events: none; z-index: 10;
+      display: flex; justify-content: space-between; pointer-events: none; z-index: 10;
     }
-    .pill {
-      background: rgba(15, 23, 42, 0.75); border: 1px solid rgba(255,255,255,0.18);
-      padding: 8px 14px; border-radius: 999px; font-weight: 700; font-size: 14px;
-    }
-    .controls {
-      position: fixed; bottom: 18px; left: 18px; right: 18px;
-      display: flex; justify-content: space-between; align-items: flex-end; z-index: 10;
-    }
+    .pill { background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.2); padding: 8px 14px; border-radius: 999px; font-weight: 700; }
+    .controls { position: fixed; bottom: 18px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: flex-end; z-index: 10; }
     .dpad { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; }
-    .btn {
-      width: 56px; height: 56px; border-radius: 14px;
-      border: 1px solid rgba(255,255,255,0.22); background: rgba(30, 41, 59, 0.85);
-      color: #fff; font-size: 18px; font-weight: 700;
-    }
-    .btn:active { background: #38bdf8; color: #0f172a; }
-    .actions { display: flex; gap: 10px; }
+    .btn { width: 56px; height: 56px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.22); background: rgba(30,41,59,0.85); color: #fff; font-size: 18px; }
     .fire { width: 84px; height: 84px; border-radius: 50%; background: #ef4444; border: none; font-size: 16px; font-weight: 800; color: #fff; }
     .jump { width: 68px; height: 68px; border-radius: 50%; background: #22c55e; border: none; font-size: 15px; font-weight: 800; color: #0f172a; }
   </style>
 </head>
 <body>
+  <div id="lobby">
+    <h3>ادخل غرفة مع خويك</h3>
+    <input id="roomInput" placeholder="اكتب كود الغرفة مثلاً: 1234" maxlength="12" />
+    <button id="joinBtn">دخول الساحة</button>
+  </div>
+
   <div id="hud">
-    <div class="pill" id="score">النقاط: 0</div>
-    <div class="pill" id="hp">الصحة: 100%</div>
+    <div class="pill" id="roomLabel">الغرفة: -</div>
+    <div class="pill" id="killsLabel">القتل: 0 | HP: 100</div>
   </div>
 
   <div class="controls">
     <div class="dpad">
-      <div></div>
-      <button class="btn" id="up">▲</button>
-      <div></div>
-      <button class="btn" id="left">◀</button>
-      <button class="btn" id="down">▼</button>
-      <button class="btn" id="right">▶</button>
+      <div></div><button class="btn" id="up">▲</button><div></div>
+      <button class="btn" id="left">◀</button><button class="btn" id="down">▼</button><button class="btn" id="right">▶</button>
     </div>
     <div class="actions">
       <button class="jump" id="jump">قفز</button>
@@ -55,6 +52,10 @@
 
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
   <script>
+    const DB_URL = "https://ffrg-f044f-default-rtdb.firebaseio.com";
+    const myId = "p_" + Math.random().toString(36).slice(2, 8);
+    let room = null, hp = 100, kills = 0, vy = 0;
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0f172a);
     const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
@@ -62,111 +63,61 @@
     renderer.setSize(innerWidth, innerHeight);
     document.body.appendChild(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
     const dir = new THREE.DirectionalLight(0xffffff, 1);
     dir.position.set(10, 20, 10);
     scene.add(dir);
 
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b })
-    );
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    const player = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 1.4, 1.4),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
-    );
-    player.position.set(0, 0.7, 8);
-    scene.add(player);
+    const me = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+    me.position.set((Math.random() - 0.5) * 14, 0.7, (Math.random() - 0.5) * 14);
+    scene.add(me);
 
-    const target = new THREE.Mesh(
-      new THREE.BoxGeometry(1.8, 1.8, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0xf97316 })
-    );
-    target.position.set(0, 0.9, -8);
-    scene.add(target);
+    const others = {};
+    const bullets = [];
 
     const keys = {};
     addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
     addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
-
-    function bindHold(id, key) {
+    function bindHold(id, k) {
       const el = document.getElementById(id);
-      const on = e => { e.preventDefault(); keys[key] = true; };
-      const off = e => { e.preventDefault(); keys[key] = false; };
-      el.addEventListener('pointerdown', on);
-      el.addEventListener('pointerup', off);
-      el.addEventListener('pointercancel', off);
-      el.addEventListener('pointerleave', off);
+      const on = e => { e.preventDefault(); keys[k] = true; };
+      const off = e => { e.preventDefault(); keys[k] = false; };
+      el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off);
+      el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
     }
-    bindHold('up', 'w'); bindHold('down', 's'); bindHold('left', 'a'); bindHold('right', 'd');
+    bindHold('up','w'); bindHold('down','s'); bindHold('left','a'); bindHold('right','d');
 
-    let vy = 0, score = 0, hp = 100;
-    const bullets = [];
-    const scoreEl = document.getElementById('score');
-    const hpEl = document.getElementById('hp');
-
-    function jump() { if (player.position.y <= 0.72) vy = 0.24; }
+    function jump() { if (me.position.y <= 0.72) vy = 0.24; }
     function shoot() {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-      b.position.copy(player.position);
-      bullets.push({ mesh: b, vz: -0.9 });
+      if (!room) return;
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      b.position.copy(me.position);
       scene.add(b);
+      bullets.push({ mesh: b, owner: myId, vz: -0.95 });
+      fetch(`${DB_URL}/rooms/${room}/shots/${Date.now()}_${myId}.json`, {
+        method: "PUT",
+        body: JSON.stringify({ owner: myId, x: me.position.x, y: me.position.y, z: me.position.z, t: Date.now() })
+      }).catch(() => {});
     }
     document.getElementById('jump').addEventListener('pointerdown', jump);
     document.getElementById('fire').addEventListener('pointerdown', shoot);
-    addEventListener('keydown', e => { if (e.code === 'Space') jump(); if (e.key.toLowerCase() === 'f') shoot(); });
 
-    let t = 0;
-    function loop() {
-      requestAnimationFrame(loop);
-      t += 0.02;
+    document.getElementById('joinBtn').onclick = () => {
+      const val = document.getElementById('roomInput').value.trim();
+      if (!val) return;
+      room = val;
+      document.getElementById('roomLabel').textContent = `الغرفة: ${room}`;
+      document.getElementById('lobby').style.display = 'none';
+      startSync();
+    };
 
-      const speed = 0.22;
-      if (keys['w'] || keys['arrowup']) player.position.z -= speed;
-      if (keys['s'] || keys['arrowdown']) player.position.z += speed;
-      if (keys['a'] || keys['arrowleft']) player.position.x -= speed;
-      if (keys['d'] || keys['arrowright']) player.position.x += speed;
-
-      player.position.x = Math.max(-25, Math.min(25, player.position.x));
-      player.position.z = Math.max(-25, Math.min(25, player.position.z));
-
-      vy -= 0.012;
-      player.position.y += vy;
-      if (player.position.y < 0.7) { player.position.y = 0.7; vy = 0; }
-
-      target.position.x = Math.sin(t) * 10;
-
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.mesh.position.z += b.vz;
-        if (b.mesh.position.distanceTo(target.position) < 1.6) {
-          score += 1;
-          scoreEl.textContent = `النقاط: ${score}`;
-          scene.remove(b.mesh);
-          bullets.splice(i, 1);
-          continue;
-        }
-        if (b.mesh.position.z < -35) {
-          scene.remove(b.mesh);
-          bullets.splice(i, 1);
-        }
-      }
-
-      camera.position.lerp(new THREE.Vector3(player.position.x, player.position.y + 6, player.position.z + 11), 0.1);
-      camera.lookAt(player.position.x, player.position.y + 1, player.position.z - 4);
-      hpEl.textContent = `الصحة: ${hp}%`;
-      renderer.render(scene, camera);
-    }
-    loop();
-
-    addEventListener('resize', () => {
-      camera.aspect = innerWidth / innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(innerWidth, innerHeight);
-    });
-  </script>
-</body>
-</html>
+    function startSync() {
+      setInterval(async () => {
+        if (!room) return;
+        await fetch(`${DB_URL}/rooms/${room}/players/${myId}.json`, {
+          method: "PUT",
+          body: JSON.stringify({ x: me.position.x, y:
